@@ -16,6 +16,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { useRouterState } from "@tanstack/react-router";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { LocaleProvider } from "@/features/sumaha/localization";
 
 function NotFoundComponent() {
   return (
@@ -126,10 +127,12 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <LocaleProvider>
       <PlantProvider>
         {pathname === "/login" ? <Outlet /> : <AppShell><Outlet /></AppShell>}
         <Toaster position="bottom-right" />
       </PlantProvider>
+      </LocaleProvider>
     </QueryClientProvider>
   );
 }

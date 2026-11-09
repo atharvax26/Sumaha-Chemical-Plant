@@ -12,7 +12,7 @@ const groups: { label: string; items: NavItem[] }[] = [
   { label: 'INTELLIGENCE', items: [{ label: 'AI Assistant', to: '/assistant' as const, icon: Sparkles }, { label: 'Reports', to: '/reports' as const, icon: ChartNoAxesCombined }] },
   { label: 'SYSTEM', items: [{ label: 'Activity History', to: '/activity' as const, icon: History }, { label: 'Settings', to: '/settings' as const, icon: Settings }] },
 ];
-export function Brand() { return <div className="brand"><div className="brand-mark"><FlaskConical size={23} strokeWidth={1.7}/></div><div className="brand-copy"><div className="brand-name">SUMAHA<span className="text-primary">.</span></div><div className="brand-subtitle">Plant Management</div></div></div>; }
+export function Brand() { const { t } = useLocale(); return <div className="brand"><div className="brand-mark"><FlaskConical size={23} strokeWidth={1.7}/></div><div className="brand-copy"><div className="brand-name">SUMAHA<span className="text-primary">.</span></div><div className="brand-subtitle">{t('Plant Management')}</div></div></div>; }
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useLocale();
   const pathname = useRouterState({ select: s => s.location.pathname }); const [collapsed, setCollapsed] = useState(false); const [mobile, setMobile] = useState(false); const [dialog, setDialog] = useState(''); const [query, setQuery] = useState(''); const { data } = usePlant();

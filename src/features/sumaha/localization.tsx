@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 
 export type Language = 'English' | 'Marathi';
 
-const marathi: Record<string, string> = {
+const translations: [string, string][] = [
   'OVERVIEW': 'आढावा', 'OPERATIONS': 'कामकाज', 'INTELLIGENCE': 'माहिती विश्लेषण', 'SYSTEM': 'प्रणाली',
   'Dashboard': 'डॅशबोर्ड', 'Chemicals & Inventory': 'रसायने आणि साठा', 'Production & Recovery': 'उत्पादन आणि पुनर्प्राप्ती',
   'Documents': 'कागदपत्रे', 'AI Assistant': 'AI सहाय्यक', 'Reports': 'अहवाल', 'Activity History': 'कामकाजाचा इतिहास', 'Settings': 'सेटिंग्ज',
@@ -89,7 +89,9 @@ const marathi: Record<string, string> = {
   'In stock': 'साठ्यात उपलब्ध', 'Low stock': 'कमी साठा', 'Out of stock': 'साठा संपला',
   'Verified': 'पडताळले', 'Needs review': 'तपासणी आवश्यक', 'Pending processing': 'प्रक्रियेच्या प्रतीक्षेत',
   'Processing failed': 'प्रक्रिया अयशस्वी', 'Processing': 'प्रक्रिया सुरू', 'Cancelled': 'रद्द',
-};
+];
+
+const marathi: Record<string, string> = Object.fromEntries(translations);
 
 export function translate(text: string, language: Language): string {
   return language === 'Marathi' ? marathi[text] ?? text : text;

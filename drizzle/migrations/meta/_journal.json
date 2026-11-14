@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1794646518994,
+      "tag": "0000_create_owner_scoped_plant_records",
+      "breakpoints": true
+    }
+  ]
+}

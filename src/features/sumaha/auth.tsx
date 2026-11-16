@@ -4,7 +4,7 @@ import { useRouter } from '@tanstack/react-router';
 import { supabase } from '@/integrations/supabase/client';
 
 type AuthUser = { id: string; email: string | null };
-type AuthContextValue = { user: AuthUser | null; loading: boolean };
+type AuthContextValue = { user: AuthUser | null; loading: boolean; signOut: () => Promise<void> };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -13,6 +13,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const queryClient = useQueryClient();
   const router = useRouter();
+
+  async function signOut() {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    await router.navigate({ to: '/login', replace: true });
+  }
 
   useEffect(() => {
     let active = true;
@@ -44,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [queryClient, router]);
 
-  return <AuthContext.Provider value={{ user, loading }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, signOut }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

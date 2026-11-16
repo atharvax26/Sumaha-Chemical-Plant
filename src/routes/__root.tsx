@@ -17,6 +17,7 @@ import { useRouterState } from "@tanstack/react-router";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { LocaleProvider } from "@/features/sumaha/localization";
+import { AuthProvider } from "@/features/sumaha/auth";
 
 function NotFoundComponent() {
   return (
@@ -128,10 +129,12 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <LocaleProvider>
+      <AuthProvider>
       <PlantProvider>
         {pathname === "/login" ? <Outlet /> : <AppShell><Outlet /></AppShell>}
         <Toaster position="bottom-right" />
       </PlantProvider>
+      </AuthProvider>
       </LocaleProvider>
     </QueryClientProvider>
   );

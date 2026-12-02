@@ -251,7 +251,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      record_plant_movement: {
+        Args: {
+          p_chemical_code: string
+          p_movement_type: string
+          p_quantity: number
+          p_movement_date: string
+          p_reference: string
+          p_remarks?: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

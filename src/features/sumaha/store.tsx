@@ -1,17 +1,143 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
-import { initialPlantData, type PlantData, type Chemical, type Batch, type PlantDocument, type Movement, apiConfig } from '@/services/plant-service';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { initialPlantData, type PlantData, type Chemical, type Batch, type PlantDocument, type Movement } from '@/services/plant-service';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from './auth';
 import { toast } from 'sonner';
-type Store = { data: PlantData; addChemical: (c: Chemical) => void; saveBatch: (b: Batch) => void; saveDocument: (d: PlantDocument) => void; deleteDocument: (id: string) => void; recordMovement: (m: Movement) => boolean; log: (module: string, action: string, description: string, reference?: string) => void };
+
+type Store = {
+  data: PlantData; connected: boolean; loading: boolean;
+  addChemical: (c: Chemical) => Promise<boolean>;
+  saveBatch: (b: Batch) => Promise<boolean>;
+  saveDocument: (d: PlantDocument) => Promise<boolean>;
+  deleteDocument: (id: string) => Promise<boolean>;
+  recordMovement: (m: Movement) => Promise<boolean>;
+  log: (module: string, action: string, description: string, reference?: string) => void;
+  refresh: () => Promise<void>;
+};
 const PlantContext = createContext<Store | null>(null);
+const empty = (): PlantData => ({ chemicals: [], batches: [], documents: [], movements: [], activities: [] });
+const fail = (error: unknown) => { toast.error(error instanceof Error ? error.message : 'Unable to save record'); return false; };
+const valid = (number: number) => Number.isFinite(number) && number >= 0 && number <= 99999999999;
+
 export function PlantProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState(initialPlantData);
-  function log(module: string, action: string, description: string, reference = '') { setData(d => ({ ...d, activities: [{ id: `ACT-${Date.now()}`, date: new Date().toISOString(), module, action, description, reference }, ...d.activities] })); }
-  function writable() { if (!apiConfig.useMock) { toast.error('Connected mode is not implemented yet. Enable demo mode to edit sample records.'); return false; } return true; }
-  function addChemical(c: Chemical) { if (!writable()) return; setData(d => ({ ...d, chemicals: d.chemicals.some(v => v.id === c.id) ? d.chemicals.map(v => v.id === c.id ? c : v) : [...d.chemicals, c] })); log('Inventory', 'Chemical saved', c.name, c.id); toast.success('Chemical saved in this demo session'); }
-  function saveBatch(b: Batch) { if (!writable()) return; setData(d => ({ ...d, batches: d.batches.some(v => v.id === b.id) ? d.batches.map(v => v.id === b.id ? b : v) : [...d.batches, b] })); log('Production', 'Batch saved', b.id, b.id); toast.success('Batch saved in this demo session'); }
-  function saveDocument(doc: PlantDocument) { if (!writable()) return; setData(d => ({ ...d, documents: d.documents.some(v => v.id === doc.id) ? d.documents.map(v => v.id === doc.id ? doc : v) : [doc, ...d.documents] })); log('Documents', doc.status === 'Verified' ? 'Extraction reviewed' : 'Document updated', doc.name, doc.id); }
-  function deleteDocument(id: string) { if (!writable()) return; setData(d => ({ ...d, documents: d.documents.filter(v => v.id !== id) })); log('Documents', 'Document deleted', id, id); }
-  function recordMovement(m: Movement) { if (!writable()) return false; const chemical = data.chemicals.find(c => c.id === m.chemicalId); if (!chemical) return false; const quantity = m.type === 'Stock adjustment' ? m.quantity : chemical.quantity + (m.type === 'Stock out' ? -m.quantity : m.quantity); if (quantity < 0) { toast.error('Stock out cannot exceed available stock'); return false; } setData(d => ({ ...d, chemicals: d.chemicals.map(c => c.id === m.chemicalId ? { ...c, quantity, updated: m.date } : c), movements: [m, ...d.movements] })); log('Inventory', m.type, `${chemical.name}: ${m.quantity} ${chemical.unit}`, m.reference); toast.success('Stock movement recorded'); return true; }
-  return <PlantContext.Provider value={{ data, addChemical, saveBatch, saveDocument, deleteDocument, recordMovement, log }}>{children}</PlantContext.Provider>;
+  const { user, loading: authLoading } = useAuth();
+  const connected = Boolean(user);
+  const [data, setData] = useState<PlantData>(initialPlantData);
+  const [loading, setLoading] = useState(false);
+  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
+
+  async function refresh() {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const [chemicals, batches, documents, movements, activities] = await Promise.all([
+        supabase.from('plant_chemicals').select('*').eq('owner_id', user.id).order('name'),
+        supabase.from('plant_batches').select('*').eq('owner_id', user.id).order('batch_date', { ascending: false }),
+        supabase.from('plant_documents').select('*').eq('owner_id', user.id).order('document_date', { ascending: false }),
+        supabase.from('plant_stock_movements').select('*').eq('owner_id', user.id).order('created_at', { ascending: false }),
+        supabase.from('plant_activity').select('*').eq('owner_id', user.id).order('activity_date', { ascending: false }),
+      ]);
+      for (const result of [chemicals, batches, documents, movements, activities]) if (result.error) throw result.error;
+      setData({
+        chemicals: (chemicals.data ?? []).map(c => ({ id: c.record_code, name: c.name, category: c.category, quantity: Number(c.quantity), unit: c.unit, minimum: Number(c.minimum), location: c.location, updated: c.updated, description: c.description ?? '' })),
+        batches: (batches.data ?? []).map(b => ({ id: b.record_code, date: b.batch_date, chemicalId: b.chemical_code, input: Number(b.input_quantity), output: Number(b.output_quantity), unit: b.input_unit, outputUnit: b.output_unit, status: b.status, operator: b.operator_name, notes: b.notes })),
+        documents: (documents.data ?? []).map(d => ({ id: d.record_code, name: d.name, category: d.category, date: d.document_date, status: d.status, mime: d.mime_type ?? undefined, reference: d.reference ?? undefined, chemical: d.chemical ?? undefined, quantity: d.quantity ?? undefined, unit: d.unit ?? undefined, remarks: d.remarks ?? undefined })),
+        movements: (movements.data ?? []).map(m => ({ id: m.record_code, chemicalId: m.chemical_code, type: m.movement_type, quantity: Number(m.quantity), date: m.movement_date, reference: m.reference, remarks: m.remarks })),
+        activities: (activities.data ?? []).map(a => ({ id: a.id, date: a.activity_date, module: a.module, action: a.action, description: a.description, reference: a.reference })),
+      });
+      setLoadedOwner(user.id);
+    } catch (error) { fail(error); }
+    finally { setLoading(false); }
+  }
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) { setData(initialPlantData()); setLoadedOwner(null); return; }
+    setData(empty());
+    setLoadedOwner(null);
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, authLoading]);
+
+  function log(module: string, action: string, description: string, reference = '') {
+    if (connected) return; // Cloud audit entries are generated by the database.
+    setData(d => ({ ...d, activities: [{ id: `ACT-${Date.now()}`, date: new Date().toISOString(), module, action, description, reference }, ...d.activities] }));
+  }
+
+  async function addChemical(c: Chemical): Promise<boolean> {
+    if (!valid(c.quantity) || !valid(c.minimum) || !c.name.trim() || !c.id.trim()) return fail(new Error('Enter valid chemical details'));
+    if (!user) {
+      setData(d => ({ ...d, chemicals: d.chemicals.some(v => v.id === c.id) ? d.chemicals.map(v => v.id === c.id ? c : v) : [...d.chemicals, c] }));
+      log('Inventory','Chemical saved',c.name,c.id); toast.success('Saved in demo session'); return true;
+    }
+    try {
+      const { data: existing, error: readError } = await supabase.from('plant_chemicals').select('id,quantity,unit').eq('owner_id', user.id).eq('record_code', c.id).maybeSingle();
+      if (readError) throw readError;
+      if (existing) {
+        if (Number(existing.quantity) !== c.quantity || existing.unit !== c.unit) throw new Error('Use a stock movement to change a saved chemical quantity. Units cannot be changed after creation.');
+        const { error } = await supabase.from('plant_chemicals').update({ name: c.name, category: c.category, minimum: c.minimum, location: c.location, description: c.description ?? '' }).eq('owner_id',user.id).eq('record_code',c.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from('plant_chemicals').insert({ owner_id: user.id, record_code: c.id, name: c.name, category: c.category, quantity: c.quantity, unit: c.unit, minimum: c.minimum, location: c.location, description: c.description ?? '' });
+        if (error) throw error;
+      }
+      await refresh(); toast.success('Chemical saved to cloud'); return true;
+    } catch (error) { return fail(error); }
+  }
+
+  async function saveBatch(b: Batch): Promise<boolean> {
+    if (!valid(b.input) || !valid(b.output) || !b.chemicalId || !b.id) return fail(new Error('Invalid batch details'));
+    if (!user) {
+      setData(d => ({ ...d, batches: d.batches.some(v => v.id === b.id) ? d.batches.map(v => v.id === b.id ? b : v) : [...d.batches, b] }));
+      log('Production','Batch saved',b.id,b.id); return true;
+    }
+    try {
+      const { error } = await supabase.from('plant_batches').upsert({ owner_id:user.id, record_code:b.id, batch_date:b.date, chemical_code:b.chemicalId, input_quantity:b.input, output_quantity:b.output, input_unit:b.unit, output_unit:b.outputUnit, status:b.status, operator_name:b.operator, notes:b.notes }, { onConflict:'owner_id,record_code' });
+      if (error) throw error;
+      await refresh(); toast.success('Batch saved'); return true;
+    } catch (error) { return fail(error); }
+  }
+
+  async function saveDocument(d: PlantDocument): Promise<boolean> {
+    if (!user) {
+      setData(x => ({ ...x, documents: x.documents.some(v => v.id === d.id) ? x.documents.map(v => v.id === d.id ? d : v) : [d, ...x.documents] }));
+      log('Documents','Document saved',d.name,d.id); return true;
+    }
+    try {
+      if (d.url?.startsWith('blob:')) throw new Error('Cloud file uploads are not enabled. Do not treat local previews as stored documents.');
+      const { error } = await supabase.from('plant_documents').upsert({ owner_id:user.id, record_code:d.id, name:d.name, category:d.category, document_date:d.date, status:d.status, reference:d.reference ?? null, chemical:d.chemical ?? null, quantity:d.quantity ?? null, unit:d.unit ?? null, remarks:d.remarks ?? null, mime_type:d.mime ?? null }, { onConflict:'owner_id,record_code' });
+      if (error) throw error;
+      await refresh(); return true;
+    } catch (error) { return fail(error); }
+  }
+
+  async function deleteDocument(id: string): Promise<boolean> {
+    if (!user) { setData(d => ({ ...d, documents:d.documents.filter(v => v.id !== id) })); return true; }
+    try {
+      const { error } = await supabase.from('plant_documents').delete().eq('owner_id',user.id).eq('record_code',id);
+      if (error) throw error;
+      await refresh(); return true;
+    } catch (error) { return fail(error); }
+  }
+
+  async function recordMovement(m: Movement): Promise<boolean> {
+    if (!valid(m.quantity) || !m.chemicalId || !m.reference.trim()) return fail(new Error('Enter a valid quantity and reference'));
+    if (!user) {
+      const chemical = data.chemicals.find(c => c.id === m.chemicalId);
+      if (!chemical) return false;
+      const quantity = m.type === 'Stock adjustment' ? m.quantity : chemical.quantity + (m.type === 'Stock out' ? -m.quantity : m.quantity);
+      if (quantity < 0) return fail(new Error('Insufficient stock'));
+      setData(d => ({ ...d, chemicals:d.chemicals.map(c => c.id === m.chemicalId ? { ...c, quantity, updated:m.date } : c), movements:[m,...d.movements] }));
+      log('Inventory',m.type,`${chemical.name}: ${m.quantity} ${chemical.unit}`,m.reference);
+      toast.success('Demo movement recorded'); return true;
+    }
+    try {
+      const { error } = await supabase.rpc('record_plant_movement', { p_chemical_code:m.chemicalId, p_movement_type:m.type, p_quantity:m.quantity, p_movement_date:m.date, p_reference:m.reference, p_remarks:m.remarks });
+      if (error) throw error;
+      await refresh(); toast.success('Stock movement recorded'); return true;
+    } catch (error) { return fail(error); }
+  }
+
+  return <PlantContext.Provider value={{ data, connected, loading: loading || authLoading || (connected && loadedOwner !== user?.id), addChemical, saveBatch, saveDocument, deleteDocument, recordMovement, log, refresh }}>{children}</PlantContext.Provider>;
 }
 export function usePlant() { const context = useContext(PlantContext); if (!context) throw new Error('PlantProvider is required'); return context; }
